@@ -1,59 +1,129 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Event Analytics Platform (Laravel)
+A backend-first analytics system built with Laravel that ingests high volume event data, processes it asynchronously, and exposes fast, read-optimized metrics APIs. 
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+## This project explores how real analytics systems work:
+* High throughput event ingestion
+* Append-only dta modeling
+* Asynchronous batch processing
+* Pre-aggregated metrics
+* Correct handling of late arriving events
 
-## About Laravel
+## High-level architecture
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Client Apps  
+    ↓  
+POST /events  
+    ↓  
+raw_events (append-only)  
+    ↓  
+Batch workers (queues + schedules)  
+    ↓  
+Aggregated Tables  
+    ↓  
+Metrics API (fast reads)  
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+> Key idea: 
+> Write fast, process later, read from precompiled data.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Event Ingestion
+Endpoint
+```Http
+POST /api/events
+```
+Example Payload
+```Json
+{
+    "event": "purchase",
+    "user_id": "u_123",
+    "properties": {
+        "price": "49.99",
+        "currency": "USD"
+    },
+    "timestamp": "2025-01-01"
+}
+```
+## Design Decisions
+* Minimal validation for speed
+* Append-only storage
+* Idempotency via event hashing
+* No aggregation in HTTP requests
 
-## Learning Laravel
+## Data Model
+Raw events  
+events_raw
+* Source of truth
+* Never updated or deleted
+* Supports late-arriving events
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+Aggregates  
+* events_daily_agg - event counts per day
+* daily_active_users - unique users per day (DAU)
+* funnels_result - conversion metrics
+* dirty_dates - tracks days needing re-aggregation
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Asynchronous Processing
+All heavy work happens outside HTTP requests:
+* Scheduled batch jobs
+* Queue workers
+* Transactional locking to avoid double processing
+* Safe reprocessing via raw data
+This keeps ingestion fast nd predictable under load.
 
-## Laravel Sponsors
+## Metrics Supported
+* DAU
+* WAU
+* MAU
+* Pre-aggregated for fast queries
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+### Funnels
+```
+user_signup -> purchase
+```
+* Order-aware
+* Time-window constrained
+* Computed in daily batches
+  
+### Late-Arriving Events
+* Aggregates are recomputable
+* Affected dates ar marked "dirty"
+* Periodic rebuilds ensure correctness
 
-### Premium Partners
+## Metrics API
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+### DAU
+```Http
+GET /api/metrics/?from=2025-01-01&to=2025-01-31
+```
+### WAU / MAU
+```Http
+GET /api/metrics/wau
+GET /api/metrics/mau
+```
+### Funnels
+```Http
+GET /api/metrics/funnels/signup_to_purchase
+```
+All endpoints
+* Read from aggregated tables only
+* Are cacheable
+* Avoid raw event scans
 
-## Contributing
+## Syntethic Data Generation
+The project includes an event simulation command:
+```bash
+php artisan events:simulate --users=5000 --days=30
+```
+This simulates:
+* Realistic user behaviour
+* FUnnel drop-offs
+* TIme-of-day activity
+* High-volume ingestion
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+This allows local testing at production-like scale
 
-## Code of Conduct
+## Design Principles
+* Append-only data
+* Asynchronous by default
+* Recomputable aggregates
+* Read-optimized APIs
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
